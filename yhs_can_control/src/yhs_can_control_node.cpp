@@ -12,6 +12,18 @@ namespace yhs
     node_->declare_parameter<std::vector<int64_t>>("ultrasonic_number", std::vector<int64_t>{});
     node_->get_parameter("ultrasonic_number", ultrasonic_number_);
 
+    READ_PARAM(int, "cmd_vel_gear", (cmd_vel_gear_), 6);
+    READ_PARAM(bool, "publish_tf", (publish_tf_), true);
+    READ_PARAM(std::string, "odom_frame", (odom_frame_), "odom");
+    READ_PARAM(std::string, "base_frame", (base_frame_), "base_link");
+
+    tf_broadcaster_ = std::make_shared<tf2_ros::TransformBroadcaster>(node_);
+
+    cmd_vel_subscriber_ = node_->create_subscription<geometry_msgs::msg::Twist>(
+        "cmd_vel",
+        1,
+        std::bind(&CanControl::cmd_vel_callback, this, std::placeholders::_1));
+
     io_cmd_subscriber_ = node_->create_subscription<yhs_can_interfaces::msg::IoCmd>(
         "io_cmd",
         1,
@@ -35,6 +47,18 @@ namespace yhs
     chassis_info_fb_publisher_ = node_->create_publisher<yhs_can_interfaces::msg::ChassisInfoFb>("chassis_info_fb", 1);
 
     odom_pub_ = node_->create_publisher<nav_msgs::msg::Odometry>("odom", 1);
+  }
+
+  // Convert a standard Twist (m/s, rad/s) into the chassis CtrlCmd (m/s, deg/s) and send it over CAN.
+  void CanControl::cmd_vel_callback(const geometry_msgs::msg::Twist::SharedPtr cmd_vel_msg)
+  {
+    auto ctrl_msg = std::make_shared<yhs_can_interfaces::msg::CtrlCmd>();
+    ctrl_msg->ctrl_cmd_gear = static_cast<unsigned char>(cmd_vel_gear_);
+    ctrl_msg->ctrl_cmd_x_linear = cmd_vel_msg->linear.x;
+    ctrl_msg->ctrl_cmd_y_linear = cmd_vel_msg->linear.y;
+    ctrl_msg->ctrl_cmd_z_angular = cmd_vel_msg->angular.z * 180.0 / M_PI;
+
+    ctrl_cmd_callback(ctrl_msg);
   }
 
   void CanControl::io_cmd_callback(const yhs_can_interfaces::msg::IoCmd::SharedPtr io_cmd_msg)
@@ -730,8 +754,8 @@ whether the can line is connected correctly, and whether the chassis is powered 
 
     nav_msgs::msg::Odometry odom_msg;
     odom_msg.header.stamp = current_time;
-    odom_msg.header.frame_id = "odom";
-    odom_msg.child_frame_id = "base_link";
+    odom_msg.header.frame_id = odom_frame_;
+    odom_msg.child_frame_id = base_frame_;
 
     geometry_msgs::msg::PoseWithCovariance pose_cov;
     pose_cov.pose.position.x = x_;
@@ -753,6 +777,19 @@ whether the can line is connected correctly, and whether the chassis is powered 
     twist_cov.twist.angular.y = 0.0;
     twist_cov.twist.angular.z = angular_vel;
     odom_msg.twist = twist_cov;
+
+    if (publish_tf_)
+    {
+      geometry_msgs::msg::TransformStamped odom_tf;
+      odom_tf.header.stamp = current_time;
+      odom_tf.header.frame_id = odom_frame_;
+      odom_tf.child_frame_id = base_frame_;
+      odom_tf.transform.translation.x = x_;
+      odom_tf.transform.translation.y = y_;
+      odom_tf.transform.translation.z = 0.0;
+      odom_tf.transform.rotation = pose_cov.pose.orientation;
+      tf_broadcaster_->sendTransform(odom_tf);
+    }
 
     odom_pub_->publish(odom_msg);
 

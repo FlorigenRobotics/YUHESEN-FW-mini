@@ -17,7 +17,10 @@
 
 #include "geometry_msgs/msg/pose_with_covariance.hpp"
 #include "geometry_msgs/msg/twist_with_covariance.hpp"
+#include "geometry_msgs/msg/twist.hpp"
+#include "geometry_msgs/msg/transform_stamped.hpp"
 #include "tf2/LinearMath/Quaternion.h"
+#include "tf2_ros/transform_broadcaster.h"
 #include "nav_msgs/msg/odometry.hpp"
 
 #include "yhs_can_interfaces/msg/io_cmd.hpp"
@@ -52,6 +55,15 @@ namespace yhs
 
     std::vector<int64_t> ultrasonic_number_;
 
+    // cmd_vel -> ctrl_cmd conversion / odom TF settings
+    int cmd_vel_gear_;
+    bool publish_tf_;
+    std::string odom_frame_;
+    std::string base_frame_;
+
+    rclcpp::Subscription<geometry_msgs::msg::Twist>::SharedPtr cmd_vel_subscriber_;
+    std::shared_ptr<tf2_ros::TransformBroadcaster> tf_broadcaster_;
+
     rclcpp::Subscription<yhs_can_interfaces::msg::IoCmd>::SharedPtr io_cmd_subscriber_;
     rclcpp::Subscription<yhs_can_interfaces::msg::MotorCmd>::SharedPtr motor_cmd_subscriber_;
     rclcpp::Subscription<yhs_can_interfaces::msg::CtrlCmd>::SharedPtr ctrl_cmd_subscriber_;
@@ -59,6 +71,8 @@ namespace yhs
 
     rclcpp::Publisher<yhs_can_interfaces::msg::ChassisInfoFb>::SharedPtr chassis_info_fb_publisher_;
     rclcpp::Publisher<nav_msgs::msg::Odometry>::SharedPtr odom_pub_;
+
+    void cmd_vel_callback(const geometry_msgs::msg::Twist::SharedPtr cmd_vel_msg);
 
     void io_cmd_callback(const yhs_can_interfaces::msg::IoCmd::SharedPtr io_cmd_msg);
 
